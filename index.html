@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>スイング分析</title>
+<meta name="theme-color" content="#0c1712">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="スイング分析">
+<meta name="claude:search" content="ゴルフのスイング動画を端末内で読み込み、スロー再生やコマ送りでフォームを確認するツール。動画の上に線・角度・円・縦横のガイド線を描き込み、2本の動画を並べて同期再生で比較できる。骨格推定で全身の動きを自動検出し、アドレス・トップ・インパクト・フィニッシュを判定して前傾角や頭・腰の動きを数値とグラフで表示し、良い点と改善点を自動で診断してアドバイスを出す。手元の通り道とシャフトプレーン線、打った球筋の記録から軌道の傾向も表示する。暗い緑の画面に黄色の描画線が映える、スイング解析アプリのような見た目。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0c1712;--pan:#13241b;--line:#24402f;--ink:#eef3ee;--mut:#9fb4a6;--acc:#ffd84a;--grn:#3fae6a;--red:#ff6b5a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,"Noto Sans JP",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px max(16px,3vw);border-bottom:1px solid var(--line)}
+h1{font:800 clamp(22px,3vw,30px)/1.05 Manrope,"Noto Sans JP",sans-serif;margin:0;flex:1 1 auto}
+h1 small{display:block;font:400 13px/1.4 "Noto Sans JP",sans-serif;color:var(--mut);margin-top:4px}
+button,select,label.btn{font:700 15px/1 Manrope,"Noto Sans JP",sans-serif;color:var(--ink);background:var(--pan);border:1px solid var(--line);border-radius:10px;min-height:44px;min-width:44px;padding:0 12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+select{font-size:16px;padding-right:8px}
+button:hover,label.btn:hover{border-color:var(--grn)}
+button:focus-visible,select:focus-visible,input:focus-visible,label.btn:focus-within{outline:2px solid var(--acc);outline-offset:2px}
+button.on{background:var(--acc);color:#111;border-color:var(--acc)}
+button:disabled{opacity:.4;cursor:default}
+.seg{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+main{padding:12px max(16px,3vw) 24px}
+#tools{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 0}
+#tools .sw{width:30px;height:30px;min-height:30px;min-width:30px;border-radius:50%;padding:0;border:2px solid transparent}
+#tools .sw.on{border-color:var(--ink)}
+#panes{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+#panes.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pane{background:var(--pan);border:1px solid var(--line);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.ph{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ph b{font-size:14px;color:var(--mut);flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.box{position:relative;display:flex;justify-content:center;align-items:center;min-height:min(62vh,520px);background:#08100c;border-radius:10px;overflow:hidden}
+.stage{position:relative;touch-action:none}
+.stage video{display:block;width:100%;height:100%;background:#000}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:16px;color:var(--mut);border:2px dashed var(--line);border-radius:10px}
+.empty svg{width:min(40%,180px);height:auto}
+.empty.drag{border-color:var(--acc);color:var(--ink)}
+.err{position:absolute;left:8px;right:8px;bottom:8px;background:#2a1411;border:1px solid var(--red);color:#ffd9d3;border-radius:10px;padding:10px 12px;font-size:14px;display:none}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.bar .t{font:700 14px/1.2 Manrope,monospace;color:var(--mut);margin-left:auto;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:44px;accent-color:var(--acc);margin:0}
+.loopmark{font-size:13px;color:var(--mut)}
+#sync{display:none;margin-top:12px;background:var(--pan);border:1px solid var(--line);border-radius:14px;padding:10px;gap:8px;flex-wrap:wrap;align-items:center}
+#sync.show{display:flex}
+#sync p{margin:0;font-size:14px;color:var(--mut);flex:1 1 260px}
+details{margin-top:18px;background:var(--pan);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:15px}
+summary{font-weight:700;cursor:pointer;min-height:32px}
+details li{margin:4px 0}
+kbd{font:700 13px Manrope,monospace;border:1px solid var(--line);border-radius:5px;padding:1px 6px}
+.hide{display:none!important}
+.anl{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.anl .pr{font-size:14px;color:var(--mut)}
+.ph4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.ph4 button{flex-direction:column;gap:2px;padding:6px 4px;font-size:14px;line-height:1.1}
+.ph4 button span{font:500 12px Manrope,sans-serif;color:var(--mut)}
+.ph4 button.on span{color:#333}
+.met{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.met th,.met td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.met th:first-child,.met td:first-child{text-align:left;white-space:normal}
+.met thead th{color:var(--mut);font-weight:700}
+.dh{font:800 18px/1.2 Manrope,"Noto Sans JP",sans-serif;margin:14px 0 8px}
+.dsum{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.bd{display:inline-block;font:700 13px/1 Manrope,"Noto Sans JP",sans-serif;padding:5px 8px;border-radius:6px;white-space:nowrap}
+.bd.good{background:#1d4a2e;color:#b9f5cb}.bd.warn{background:#4a3f12;color:#ffe69a}.bd.bad{background:#4f1d17;color:#ffc6bd}.bd.info{background:#22323a;color:#c7dde8}
+.theme{margin:0 0 10px;padding:10px 12px;border-left:4px solid var(--acc);background:#0c1712;border-radius:6px;font-size:15px}
+.dl{display:grid;gap:6px}
+.di{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;text-align:left;padding:10px 12px;min-height:44px;font-weight:400;height:auto;justify-content:stretch}
+.di b{font-size:15px}.di em{font:800 16px/1.1 Manrope,sans-serif;font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.di em small{display:block;font:500 12px/1.3 "Noto Sans JP",sans-serif;color:var(--mut)}
+.di .dm{grid-column:1/-1;font-size:14px;color:var(--mut);line-height:1.5}
+.bf{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0}
+.bf span{font-size:14px;color:var(--mut)}
+.note{font-size:13px;color:var(--mut);margin:0}
+.ch{position:relative}
+.ch h3{font:700 14px/1.3 Manrope,"Noto Sans JP",sans-serif;margin:6px 0 2px;display:flex;gap:8px}
+.ch h3 output{margin-left:auto;color:var(--acc);font-variant-numeric:tabular-nums}
+.ch svg{display:block;width:100%;height:96px;cursor:pointer;touch-action:pan-y}
+@media(max-width:600px){button,label.btn{font-size:14px;padding:0 9px}.box{min-height:46vh}#panes.two .bar .t{width:100%;margin-left:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>スイング分析<small>動画は端末の中だけで処理され、どこにも送信されません</small></h1>
+  <div class="seg" role="group" aria-label="表示">
+    <button id="m1" class="on" type="button">1画面</button>
+    <button id="m2" type="button">2画面で比較</button>
+  </div>
+</header>
+<main>
+  <div id="tools" role="toolbar" aria-label="描き込み">
+    <div class="seg" id="tl"></div>
+    <div class="seg" id="cl"></div>
+    <div class="seg">
+      <button id="undo" type="button" title="取り消し (Ctrl+Z)">取り消し</button>
+      <button id="clr" type="button">全消去</button>
+    </div>
+  </div>
+  <div id="panes"></div>
+  <div id="sync">
+    <p>2本を同じ場面（例：インパクト）までコマ送りでそろえてから「この位置で同期」を押すと、連動して再生・コマ送りできます。</p>
+    <button id="syncset" type="button">この位置で同期</button>
+    <button id="link" type="button">連動：オフ</button>
+    <button id="bplay" type="button">両方 再生</button>
+    <button id="bprev" type="button">両方 −1コマ</button>
+    <button id="bnext" type="button">両方 +1コマ</button>
+  </div>
+  <details>
+    <summary>使い方とショートカット</summary>
+    <ul>
+      <li>「動画を選ぶ」か、枠に動画ファイルをドラッグして読み込みます。iPhoneでは写真ライブラリから選べます。</li>
+      <li>描き込みは道具を選んで動画の上をなぞります。線は水平からの角度、角度は3点（端・頂点・端）をタップして内角を表示します。縦線・横線はタップした位置に引きます。描いた線はコマを進めても残ります。</li>
+      <li>区間ループは「始点」「終点」で範囲を決め、「ループ」で繰り返し再生します。</li>
+      <li>コマ送りの幅はfps設定で決まります。iPhoneの標準は30fps、スロー撮影なら120か240を選んでください。</li>
+      <li><kbd>Space</kbd> 再生/停止　<kbd>←</kbd><kbd>→</kbd> 1コマ　<kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> 10コマ　<kbd>Ctrl</kbd>+<kbd>Z</kbd> 取り消し（操作は最後に触った画面に効きます）</li>
+    </ul>
+  </details>
+  <details>
+    <summary>診断の基準と注意点</summary>
+    <ul>
+      <li>後方（ボールと目標を結ぶ線の後ろ）から、手元の高さで撮った動画を想定しています。カメラの位置や角度が違うと数値はずれます。</li>
+      <li>数値は動画上の2次元の推定で、％は胴体の長さ（腰〜肩）に対する割合です。目安は下の資料と一般的なレッスンの考え方をもとにした参考値で、厳密な基準ではありません。</li>
+      <li>クラブヘッドとボールは60fpsだとブレや速さで追えないため、軌道は骨格から取った手元の通り道で推定しています。出玉の方向は自動では判定できないので、「球筋を記録」で入力してください。</li>
+      <li>前傾角はプロだとアドレスとインパクトがほぼ同じで、バックスイングで少し起きる程度とされています（<a href="https://www.golfdigest.com/story/useful-golf-swingfacts-sportsbox-ai-graph">Golf Digest / Sportsbox AI</a>、<a href="https://scramble.golftec.com/blog/2015/04/explaining-head-drop-golf-swing/">GOLFTEC</a>）。</li>
+      <li>腰がボール側へ出る「アーリーエクステンション」は、TPIが調べたアマチュアの67%に見られ、ツアープロの99%には見られませんでした（<a href="https://www.mytpi.com/articles/swing/early-extension-swing-characteristic">TPI</a>）。</li>
+    </ul>
+  </details>
+  <details>
+    <summary>パソコンで動画が再生できないとき</summary>
+    <ul>
+      <li>iPhoneの動画（HEVC/H.265形式）は、Windowsのパソコンやブラウザによって再生できないことがあります。</li>
+      <li>一番かんたんなのは、H.264形式に変換したMP4を使う方法です。手元の4本は変換済みのファイルを用意しています。</li>
+      <li>今後の撮影は、iPhoneの「設定」→「カメラ」→「フォーマット」で「互換性優先」にすると、最初からH.264で保存されます。</li>
+      <li>Microsoft Edgeは、Microsoft Storeの「HEVCビデオ拡張機能」を入れると再生できる場合があります。</li>
+    </ul>
+  </details>
+</main>
+<script type="module">
+{
+const $=s=>document.querySelector(s);
+const TOOLS=[['none','操作'],['line','線'],['angle','角度'],['circle','円'],['vline','縦線'],['hline','横線']];
+const COLORS=['#ffd84a','#ff6b5a','#4fd1ff','#7dff8a','#ffffff'];
+let tool='none',color=COLORS[0],mode=1,linked=false,active=0;
+
+$('#tl').innerHTML=TOOLS.map(([k,n])=>`<button type="button" data-t="${k}" class="${k===tool?'on':''}">${n}</button>`).join('');
+$('#cl').innerHTML=COLORS.map(c=>`<button type="button" class="sw${c===color?' on':''}" data-c="${c}" style="background:${c}" aria-label="色 ${c}"></button>`).join('');
+
+const art=`<svg viewBox="0 0 120 160" aria-hidden="true"><ellipse cx="60" cy="152" rx="40" ry="5" fill="#24402f"/><circle cx="60" cy="26" r="11" fill="none" stroke="#9fb4a6" stroke-width="4"/><path d="M60 38 L54 80 L40 118 M54 80 L70 118 M58 50 L80 72 L96 30" fill="none" stroke="#9fb4a6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M96 30 L104 14" stroke="#ffd84a" stroke-width="4" stroke-linecap="round"/><path d="M30 20 V150" stroke="#ffd84a" stroke-width="2" stroke-dasharray="5 5"/></svg>`;
+
+function paneHTML(i){return `<section class="pane" data-i="${i}">
+<div class="ph"><b id="nm${i}">${i?'比較する動画':'動画'}</b>
+<label class="btn">動画を選ぶ<input type="file" accept="video/*,.mov,.mp4" id="f${i}" hidden></label>
+<select id="fps${i}" aria-label="fps"><option value="30">30fps</option><option value="60" selected>60fps</option><option value="120">120fps</option><option value="240">240fps</option></select></div>
+<div class="box" id="box${i}">
+ <div class="stage hide" id="st${i}"><video id="v${i}" playsinline muted preload="auto"></video><canvas id="c${i}"></canvas></div>
+ <div class="empty" id="em${i}">${art}<div>ここに動画をドラッグ<br>または「動画を選ぶ」</div></div>
+ <div class="err" id="er${i}"></div>
+</div>
+<input type="range" id="sk${i}" min="0" max="1000" value="0" step="1" aria-label="再生位置">
+<div class="bar">
+ <button type="button" id="pv${i}" title="−1コマ">◀︎</button>
+ <button type="button" id="pl${i}" style="min-width:64px">再生</button>
+ <button type="button" id="nx${i}" title="+1コマ">▶︎</button>
+ <select id="sp${i}" aria-label="速度"><option value="1">等速</option><option value="0.5">1/2</option><option value="0.25" selected>1/4</option><option value="0.1">1/10</option></select>
+ <span class="t" id="tm${i}">0.000s / 0コマ</span>
+</div>
+<div class="anl">
+ <button type="button" id="an${i}">骨格を解析</button>
+ <button type="button" id="sp${i}k" class="hide">骨格表示</button>
+ <button type="button" id="rf${i}" class="hide">基準線</button>
+ <button type="button" id="bl${i}" class="hide">ボール位置</button>
+ <span class="pr" id="pr${i}">解析すると骨格・局面・数値を表示します</span>
+</div>
+<div id="res${i}" class="hide">
+ <h2 class="dh">自動診断</h2>
+ <div id="dg${i}"></div>
+ <h2 class="dh">球筋を記録</h2>
+ <p class="note">打った球を選ぶと、球筋と手元の通り道から考えられる原因を表示します。</p>
+ <div class="bf"><span>出玉</span><div class="seg" id="bs${i}"><button type="button" data-v="-1">左</button><button type="button" data-v="0">まっすぐ</button><button type="button" data-v="1">右</button></div>
+ <span>曲がり</span><div class="seg" id="bc${i}"><button type="button" data-v="-1">左へ</button><button type="button" data-v="0">曲がらない</button><button type="button" data-v="1">右へ</button></div></div>
+ <div id="bo${i}"></div>
+ <h2 class="dh">場面と数値</h2>
+ <div class="ph4" id="pz${i}"></div>
+ <div class="scroll"><table class="met" id="mt${i}"></table></div>
+ <p class="note">％は胴体の長さ（腰〜肩）に対する割合。プラスは「ボール側・上」方向。</p>
+ <div id="cs${i}"></div>
+</div>
+<div class="bar">
+ <button type="button" id="li${i}">始点</button><button type="button" id="lo${i}">終点</button><button type="button" id="lp${i}">ループ</button>
+ <span class="loopmark" id="lm${i}">区間：全体</span>
+</div></section>`}
+$('#panes').innerHTML=paneHTML(0)+paneHTML(1);
+
+const P=[0,1].map(i=>({i,v:$('#v'+i),c:$('#c'+i),st:$('#st'+i),box:$('#box'+i),shapes:[],draft:null,fps:60,inP:null,outP:null,loop:false,url:null,loaded:false,el:document.querySelector(`.pane[data-i="${i}"]`)}));
+P[1].el.classList.add('hide');
+
+function fit(p){
+  const v=p.v; if(!v.videoWidth) return;
+  const ar=v.videoWidth/v.videoHeight, bw=p.box.clientWidth, bh=Math.min(window.innerHeight*(window.innerWidth<600?0.58:0.72),Math.max(p.box.clientHeight,300));
+  let w=bw,h=bw/ar; if(h>bh){h=bh;w=bh*ar}
+  p.st.style.width=w+'px';p.st.style.height=h+'px';
+  const d=window.devicePixelRatio||1; p.c.width=Math.round(w*d);p.c.height=Math.round(h*d);
+  draw(p);
+}
+const ro=new ResizeObserver(()=>P.forEach(fit)); P.forEach(p=>ro.observe(p.box));
+
+function load(p,file){
+  if(!file) return;
+  if(p.url) URL.revokeObjectURL(p.url);
+  p.url=URL.createObjectURL(file); p.loaded=false;
+  $('#er'+p.i).style.display='none';
+  $('#nm'+p.i).textContent=file.name;
+  p.shapes=[];p.inP=p.outP=null;p.loop=false;updLoop(p);resetPose(p);
+  p.v.src=p.url; p.v.load();
+  clearTimeout(p.tmo);
+  p.tmo=setTimeout(()=>{if(!p.loaded) fail(p)},8000);
+}
+function fail(p){
+  const e=$('#er'+p.i);
+  e.textContent='この動画はこのブラウザで再生できませんでした。iPhoneのHEVC形式の可能性があります。下の「パソコンで動画が再生できないとき」を見て、H.264に変換したMP4を使ってください。';
+  e.style.display='block';
+}
+P.forEach(p=>{
+  const i=p.i,v=p.v;
+  $('#f'+i).onchange=e=>load(p,e.target.files[0]);
+  const em=$('#em'+i);
+  p.box.addEventListener('dragover',e=>{e.preventDefault();em.classList.add('drag')});
+  p.box.addEventListener('dragleave',()=>em.classList.remove('drag'));
+  p.box.addEventListener('drop',e=>{e.preventDefault();em.classList.remove('drag');load(p,e.dataTransfer.files[0])});
+  v.addEventListener('loadedmetadata',()=>{
+    if(!v.videoWidth){fail(p);return}
+    p.loaded=true; em.classList.add('hide'); p.st.classList.remove('hide');
+    v.playbackRate=+$('#sp'+i).value; v.currentTime=0.001; fit(p); ui(p);
+  });
+  v.addEventListener('error',()=>fail(p));
+  v.addEventListener('seeked',()=>ui(p));
+  v.addEventListener('pause',()=>ui(p));
+  v.addEventListener('play',()=>ui(p));
+  $('#fps'+i).onchange=e=>{p.fps=+e.target.value;ui(p)};
+  $('#sp'+i).onchange=e=>{v.playbackRate=+e.target.value; if(linked) setRate(+e.target.value)};
+  $('#pl'+i).onclick=()=>toggle(p);
+  $('#pv'+i).onclick=()=>step(p,-1);
+  $('#nx'+i).onclick=()=>step(p,1);
+  const sk=$('#sk'+i);
+  sk.oninput=()=>{if(!v.duration)return;v.pause();v.currentTime=sk.value/1000*v.duration;if(linked) follow(p)};
+  $('#li'+i).onclick=()=>{p.inP=v.currentTime;if(p.outP!=null&&p.outP<=p.inP)p.outP=null;updLoop(p)};
+  $('#lo'+i).onclick=()=>{p.outP=v.currentTime;if(p.inP!=null&&p.inP>=p.outP)p.inP=null;updLoop(p)};
+  $('#lp'+i).onclick=()=>{p.loop=!p.loop;updLoop(p)};
+  p.el.addEventListener('pointerdown',()=>active=i,true);
+  $('#an'+i).onclick=()=>analyze(p);
+  $('#sp'+i+'k').onclick=()=>{p.showPose=!p.showPose;$('#sp'+i+'k').classList.toggle('on',p.showPose);draw(p)};
+  $('#bl'+i).onclick=()=>{p.pickBall=true;p.c.style.pointerEvents='auto';p.c.style.cursor='crosshair';$('#pr'+i).textContent='動画のボールをタップしてください（シャフトプレーンの線を引きます）'};
+  ['bs','bc'].forEach(g=>$('#'+g+i).onclick=e=>{const b=e.target.closest('button');if(!b||!p.pose)return;p.flight=p.flight||{};p.flight[g]=+b.dataset.v;
+    try{localStorage.setItem('swflight:'+$('#nm'+i).textContent,JSON.stringify(p.flight))}catch(_){}renderBall(p)});
+  $('#rf'+i).onclick=()=>{p.showRef=!p.showRef;$('#rf'+i).classList.toggle('on',p.showRef);draw(p)};
+  $('#pz'+i).onclick=e=>{const b=e.target.closest('button');if(!b||!p.pose)return;goFrame(p,+b.dataset.k)};
+  // drawing
+  p.c.addEventListener('pointerdown',e=>down(p,e));
+  p.c.addEventListener('pointermove',e=>move(p,e));
+  p.c.addEventListener('pointerup',e=>up(p,e));
+  p.c.addEventListener('pointercancel',()=>{if(p.draft&&p.draft.k!=='angle'){p.draft=null;draw(p)}});
+});
+
+function updLoop(p){
+  const f=t=>t==null?'—':t.toFixed(2)+'s';
+  $('#lm'+p.i).textContent=(p.inP==null&&p.outP==null)?'区間：全体':`区間：${f(p.inP)} 〜 ${f(p.outP)}`;
+  $('#lp'+p.i).classList.toggle('on',p.loop);
+}
+function toggle(p){
+  if(!p.loaded) return;
+  if(linked){ const play=P[0].v.paused; P.forEach(q=>{if(q.loaded) play?q.v.play().catch(()=>{}):q.v.pause()}); if(!play) follow(P[0]); return }
+  if(p.v.paused){ if(p.outP!=null&&p.v.currentTime>=p.outP-0.01) p.v.currentTime=p.inP??0; p.v.play().catch(()=>{}) } else p.v.pause();
+}
+function step(p,n){
+  if(!p.loaded) return;
+  const v=p.v; v.pause();
+  v.currentTime=Math.min(Math.max(0,v.currentTime+n/p.fps),v.duration||0);
+  if(linked) follow(p);
+}
+let off=0; // tB - tA at sync
+function follow(src){
+  const a=P[0],b=P[1]; if(!a.loaded||!b.loaded) return;
+  if(src===a) b.v.currentTime=Math.max(0,a.v.currentTime+off); else a.v.currentTime=Math.max(0,b.v.currentTime-off);
+}
+function setRate(r){P.forEach(q=>{q.v.playbackRate=r;$('#sp'+q.i).value=String(r)})}
+$('#syncset').onclick=()=>{if(!P[0].loaded||!P[1].loaded)return;off=P[1].v.currentTime-P[0].v.currentTime;linked=true;setRate(P[0].v.playbackRate);syncUI()};
+$('#link').onclick=()=>{linked=!linked;if(linked)setRate(P[0].v.playbackRate);syncUI()};
+$('#bplay').onclick=()=>{const l=linked;linked=true;toggle(P[0]);linked=l};
+$('#bprev').onclick=()=>{P.forEach(q=>step(q,-1))};
+$('#bnext').onclick=()=>{P.forEach(q=>step(q,1))};
+function syncUI(){const b=$('#link');b.textContent='連動：'+(linked?'オン':'オフ');b.classList.toggle('on',linked)}
+
+function ui(p){
+  const v=p.v; if(!v.duration) return;
+  $('#sk'+p.i).value=Math.round(v.currentTime/v.duration*1000);
+  $('#tm'+p.i).textContent=`${v.currentTime.toFixed(3)}s / ${Math.round(v.currentTime*p.fps)}コマ`;
+  $('#pl'+p.i).textContent=v.paused?'再生':'停止';
+  if(p.pose){draw(p);cursor(p)}
+}
+function tick(){
+  P.forEach(p=>{
+    if(!p.loaded||p.v.paused) return;
+    const v=p.v;
+    if(p.loop){const a=p.inP??0,b=p.outP??v.duration; if(v.currentTime>=b-0.005||v.currentTime<a-0.05){v.currentTime=a; if(linked&&p.i===0) follow(p)}}
+    else if(p.outP!=null&&v.currentTime>=p.outP){v.pause();v.currentTime=p.outP}
+    ui(p);
+  });
+  if(linked&&P[0].loaded&&P[1].loaded&&!P[0].v.paused&&!P[1].v.paused){
+    const want=P[0].v.currentTime+off; if(Math.abs(P[1].v.currentTime-want)>0.08) P[1].v.currentTime=Math.max(0,want);
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+// mode
+function setMode(m){mode=m;$('#m1').classList.toggle('on',m===1);$('#m2').classList.toggle('on',m===2);
+  P[1].el.classList.toggle('hide',m===1);$('#panes').classList.toggle('two',m===2);$('#sync').classList.toggle('show',m===2);
+  if(m===1){linked=false;syncUI();P[1].v.pause()} requestAnimationFrame(()=>P.forEach(fit))}
+$('#m1').onclick=()=>setMode(1);$('#m2').onclick=()=>setMode(2);
+
+// tools
+function setTool(t){tool=t;document.querySelectorAll('#tl button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+  P.forEach(p=>{p.draft=null;p.c.style.pointerEvents=t==='none'?'none':'auto';p.c.style.cursor=t==='none'?'':'crosshair';draw(p)})}
+$('#tl').onclick=e=>{const b=e.target.closest('button');if(b)setTool(b.dataset.t)};
+$('#cl').onclick=e=>{const b=e.target.closest('button');if(!b)return;color=b.dataset.c;document.querySelectorAll('#cl .sw').forEach(x=>x.classList.toggle('on',x===b))};
+$('#undo').onclick=()=>{const p=P[active];p.draft=null;p.shapes.pop();draw(p)};
+$('#clr').onclick=()=>{const p=P[active];p.draft=null;p.shapes=[];draw(p)};
+setTool('none');
+// tap on video (operate mode) toggles play
+P.forEach(p=>p.v.addEventListener('click',()=>toggle(p)));
+
+function pt(p,e){const r=p.c.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}}
+function down(p,e){
+  if(p.pickBall){e.preventDefault();p.ball=pt(p,e);p.pickBall=false;p.showRef=true;$('#rf'+p.i).classList.add('on');setTool(tool);$('#pr'+p.i).textContent='ボール位置を設定しました';
+    try{localStorage.setItem('swball:'+$('#nm'+p.i).textContent,JSON.stringify(p.ball))}catch(_){}draw(p);return}
+  if(tool==='none'||!p.loaded) return; e.preventDefault(); active=p.i;
+  const q=pt(p,e);
+  if(tool==='vline'||tool==='hline'){p.shapes.push({k:tool,a:q,col:color});draw(p);return}
+  if(tool==='angle'){
+    if(!p.draft) p.draft={k:'angle',pts:[q,q],col:color};
+    else p.draft.pts.push(q);
+    if(p.draft.pts.length>3){p.draft.pts.length=3;p.shapes.push(p.draft);p.draft=null}
+    draw(p);return;
+  }
+  p.c.setPointerCapture(e.pointerId);
+  p.draft={k:tool,a:q,b:q,col:color};draw(p);
+}
+function move(p,e){
+  if(!p.draft) return; const q=pt(p,e);
+  if(p.draft.k==='angle'){p.draft.pts[p.draft.pts.length-1]=q}else p.draft.b=q;
+  draw(p);
+}
+function up(p,e){
+  if(!p.draft||p.draft.k==='angle') return;
+  const d=p.draft,W=p.c.clientWidth,H=p.c.clientHeight;
+  if(Math.hypot((d.b.x-d.a.x)*W,(d.b.y-d.a.y)*H)>6) p.shapes.push(d);
+  p.draft=null;draw(p);
+}
+function draw(p){
+  const c=p.c,x=c.getContext('2d'),d=window.devicePixelRatio||1,W=c.width/d,H=c.height/d;
+  x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,W,H);
+  x.lineWidth=Math.max(2,W/220);x.lineCap='round';x.font=`700 ${Math.max(13,W/28)}px Manrope,sans-serif`;
+  if(p.pose&&(p.showPose||p.showRef)) drawPose(p,x,W,H);
+  const all=p.draft?[...p.shapes,p.draft]:p.shapes;
+  for(const s of all){
+    x.strokeStyle=x.fillStyle=s.col;x.setLineDash([]);
+    if(s.k==='vline'||s.k==='hline'){
+      x.setLineDash([8,6]);x.beginPath();
+      if(s.k==='vline'){x.moveTo(s.a.x*W,0);x.lineTo(s.a.x*W,H)}else{x.moveTo(0,s.a.y*H);x.lineTo(W,s.a.y*H)}
+      x.stroke();continue;
+    }
+    if(s.k==='line'){
+      const ax=s.a.x*W,ay=s.a.y*H,bx=s.b.x*W,by=s.b.y*H;
+      x.beginPath();x.moveTo(ax,ay);x.lineTo(bx,by);x.stroke();dot(x,ax,ay);dot(x,bx,by);
+      let deg=Math.abs(Math.atan2(-(by-ay),bx-ax)*180/Math.PI);if(deg>90)deg=180-deg;
+      label(x,`${deg.toFixed(1)}°`,(ax+bx)/2,(ay+by)/2);continue;
+    }
+    if(s.k==='circle'){
+      const ax=s.a.x*W,ay=s.a.y*H,r=Math.hypot(s.b.x*W-ax,s.b.y*H-ay);
+      x.beginPath();x.arc(ax,ay,r,0,Math.PI*2);x.stroke();dot(x,ax,ay);continue;
+    }
+    if(s.k==='angle'){
+      const q=s.pts.map(t=>({x:t.x*W,y:t.y*H}));
+      x.beginPath();x.moveTo(q[0].x,q[0].y);q.slice(1).forEach(t=>x.lineTo(t.x,t.y));x.stroke();q.forEach(t=>dot(x,t.x,t.y));
+      if(q.length===3){
+        const v=q[1],a1=Math.atan2(q[0].y-v.y,q[0].x-v.x),a2=Math.atan2(q[2].y-v.y,q[2].x-v.x);
+        let deg=Math.abs(a1-a2)*180/Math.PI;if(deg>180)deg=360-deg;
+        let s1=a1,s2=a2;let diff=s2-s1;while(diff>Math.PI)diff-=2*Math.PI;while(diff<-Math.PI)diff+=2*Math.PI;
+        x.beginPath();x.arc(v.x,v.y,Math.max(18,W/18),s1,s1+diff,diff<0);x.stroke();
+        label(x,`${deg.toFixed(1)}°`,v.x,v.y-Math.max(24,W/12));
+      }
+    }
+  }
+}
+function dot(x,a,b){x.beginPath();x.arc(a,b,Math.max(3,x.lineWidth*1.4),0,Math.PI*2);x.fill()}
+function label(x,t,a,b){const w=x.measureText(t).width+12,h=parseFloat(x.font.split(' ')[1])+8;const f=x.fillStyle;
+  x.fillStyle='rgba(0,0,0,.65)';x.fillRect(a-w/2,b-h/2,w,h);x.fillStyle=f;x.textAlign='center';x.textBaseline='middle';x.fillText(t,a,b)}
+
+// ---- pose analysis ----
+let PL=null,TS=0;
+function getPL(){
+  if(PL) return PL;
+  PL=(async()=>{
+    const m=await import(new URL('vision_bundle.mjs',document.baseURI).href);
+    const r=await fetch(new URL('pose_landmarker_full.task',document.baseURI).href);
+    if(!r.ok) throw new Error('model '+r.status);
+    const buf=new Uint8Array(await r.arrayBuffer());
+    const fs=await m.FilesetResolver.forVisionTasks(new URL('wasm',document.baseURI).href);
+    const opt=d=>({baseOptions:{modelAssetBuffer:buf.slice(0),delegate:d},runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:0.4,minPosePresenceConfidence:0.4,minTrackingConfidence:0.4});
+    try{return await m.PoseLandmarker.createFromOptions(fs,opt('GPU'))}catch(e){return await m.PoseLandmarker.createFromOptions(fs,opt('CPU'))}
+  })();
+  PL.catch(()=>{PL=null});
+  return PL;
+}
+function seekTo(v,t){return new Promise(res=>{
+  const done=()=>{v.removeEventListener('seeked',done);
+    if(v.requestVideoFrameCallback){let ok=false;const to=setTimeout(()=>{if(!ok)res()},80);v.requestVideoFrameCallback(()=>{ok=true;clearTimeout(to);res()})}else setTimeout(res,10)};
+  v.addEventListener('seeked',done);v.currentTime=t})}
+function resetPose(p){p.pose=null;p.showPose=false;p.showRef=false;
+  p.ball=null;p.pickBall=false;
+  ['sp'+p.i+'k','rf'+p.i,'bl'+p.i].forEach(id=>{const b=$('#'+id);b.classList.add('hide');b.classList.remove('on')});
+  $('#res'+p.i).classList.add('hide');$('#pr'+p.i).textContent='解析すると骨格・局面・数値を表示します';$('#an'+p.i).disabled=false}
+async function analyze(p){
+  if(!p.loaded||p.busy) return;
+  p.busy=true;const btn=$('#an'+p.i),pr=$('#pr'+p.i);btn.disabled=true;pr.textContent='骨格推定モデルを読み込み中…（初回は数十秒かかることがあります）';
+  let pl;
+  try{pl=await getPL()}catch(e){pr.textContent='骨格推定を読み込めませんでした：'+(e&&e.message||e);p.busy=false;btn.disabled=false;return}
+  const v=p.v;v.pause();if(linked){linked=false;syncUI()}
+  const fps=p.fps,n=Math.max(2,Math.floor(v.duration*fps)),raw=[],t0=performance.now();
+  for(let k=0;k<n;k++){
+    await seekTo(v,Math.min((k+0.3)/fps,v.duration-0.001));
+    let r=null;try{r=pl.detectForVideo(v,TS+=20)}catch(e){}
+    const l=r&&r.landmarks&&r.landmarks[0];
+    raw.push(l?l.map(q=>[q.x,q.y,q.visibility??1]):null);
+    if(k%4===0){const el=(performance.now()-t0)/1000,rest=k?el/k*(n-k):0;pr.textContent=`解析中… ${Math.round(k/n*100)}%（残り約${Math.ceil(rest)}秒）`}
+  }
+  p.busy=false;btn.disabled=false;btn.textContent='再解析';
+  const ok=raw.filter(Boolean).length;
+  if(ok<n*0.3){pr.textContent='人物をうまく検出できませんでした。全身が映っている動画で試してください。';return}
+  p.pose=build(raw,fps,v.videoWidth,v.videoHeight);
+  p.showPose=true;p.showRef=false;
+  $('#sp'+p.i+'k').classList.remove('hide');$('#sp'+p.i+'k').classList.add('on');$('#rf'+p.i).classList.remove('hide');$('#rf'+p.i).classList.remove('on');$('#bl'+p.i).classList.remove('hide');
+  try{const b=JSON.parse(localStorage.getItem('swball:'+$('#nm'+p.i).textContent)||'null');if(b)p.ball=b}catch(_){}
+  pr.textContent=`解析完了（${n}コマ中${ok}コマで検出）`;
+  try{p.flight=JSON.parse(localStorage.getItem('swflight:'+$('#nm'+p.i).textContent)||'null')}catch(_){p.flight=null}
+  renderRes(p);renderDiag(p);renderBall(p);goFrame(p,p.pose.ph.I);
+}
+const MIDS=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+function build(raw,fps,W,H){
+  const n=raw.length;
+  // fill gaps
+  const det=raw.map(Boolean),fr=raw.map(f=>f?f.map(q=>[q[0]*W,q[1]*H,q[2]]):Array.from({length:33},()=>null));
+  const idx=det.map((d,k)=>d?k:-1).filter(k=>k>=0);
+  for(let k=0;k<n;k++){if(det[k])continue;
+    let a=-1,b=-1;for(const q of idx){if(q<k)a=q;else{b=q;break}}
+    for(let j=0;j<33;j++){
+      if(a<0){fr[k][j]=[...fr[b][j]];continue}
+      if(b<0){fr[k][j]=[...fr[a][j]];continue}
+      const t=(k-a)/(b-a),u=fr[a][j],w=fr[b][j];fr[k][j]=[u[0]+(w[0]-u[0])*t,u[1]+(w[1]-u[1])*t,0];
+    }
+  }
+  // smooth
+  const hw=Math.max(1,Math.round(fps/30)),sm=fr.map((f,k)=>f.map((q,j)=>{let x=0,y=0,c=0;for(let d=-hw;d<=hw;d++){const g=fr[k+d];if(g&&g[j]){x+=g[j][0];y+=g[j][1];c++}}return[x/c,y/c,q[2]]}));
+  const P_=k=>{const f=sm[k];return{nose:f[0],head:[(f[0][0]+f[7][0]+f[8][0])/3,(f[0][1]+f[7][1]+f[8][1])/3],sh:MIDS(f[11],f[12]),hp:MIDS(f[23],f[24]),hd:MIDS(f[15],f[16]),f}};
+  const K=sm.map((_,k)=>P_(k));
+  const L0=k=>Math.hypot(K[k].sh[0]-K[k].hp[0],K[k].sh[1]-K[k].hp[1]);
+  const Lm=K.map((_,k)=>L0(k)).sort((a,b)=>a-b)[Math.floor(n/2)];
+  const hy=K.map(o=>o.hd[1]),sp=K.map((o,k)=>k?Math.hypot(o.hd[0]-K[k-1].hd[0],o.hd[1]-K[k-1].hd[1])/Lm*fps:0);
+  const amax=(a,s,e)=>{let b=s;for(let k=s;k<=e;k++)if(a[k]>a[b])b=k;return b},amin=(a,s,e)=>{let b=s;for(let k=s;k<=e;k++)if(a[k]<a[b])b=k;return b};
+  const M=amax(sp,1,n-1);
+  const T0=amin(hy,0,M);
+  let T=T0;for(let k=T0;k<M;k++){if(hy[k]<=hy[T0]+0.04*Lm)T=k}
+  const Ilow=amax(hy,T,Math.min(n-1,T+Math.round(0.8*fps)));
+  let k0=T0;while(k0>0&&hy[k0]<hy[Ilow]-0.25*Lm)k0--;
+  let A=k0;const thr=0.3;while(A>0&&sp[A]>thr)A--;
+  let I=Ilow;for(let k=T+1;k<=Ilow;k++){if(hy[k]>=hy[A]-0.08*Lm){I=k;break}}
+  const F=I<n-1?amin(hy,I+1,n-1):I;
+  const ph={A,T,I,F,T0};
+  // direction & side
+  const a=K[A];const dir=Math.sign(a.hd[0]-a.hp[0])||1;
+  const vis=s=>[23,25,27].map(j=>raw[A]&&raw[A][j+s]?raw[A][j+s][2]:0).reduce((x,y)=>x+y,0);
+  const side=vis(1)>vis(0)?1:0;
+  const L=L0(A)||Lm;
+  const ang=(p,q,r)=>{const a1=Math.atan2(p[1]-q[1],p[0]-q[0]),a2=Math.atan2(r[1]-q[1],r[0]-q[0]);let d=Math.abs(a1-a2)*180/Math.PI;return d>180?360-d:d};
+  const S={spine:[],headX:[],headY:[],hipX:[],knee:[],handY:[]};
+  K.forEach(o=>{
+    S.spine.push(Math.atan2(dir*(o.sh[0]-o.hp[0]),o.hp[1]-o.sh[1])*180/Math.PI);
+    S.headX.push(dir*(o.head[0]-a.head[0])/L*100);
+    S.headY.push(-(o.head[1]-a.head[1])/L*100);
+    S.hipX.push(dir*(o.hp[0]-a.hp[0])/L*100);
+    S.knee.push(ang(o.f[23+side],o.f[25+side],o.f[27+side]));
+    S.handY.push(-(o.hd[1]-a.hd[1])/L*100);
+  });
+  const hx=K.map(o=>o.hd[0]);
+  const cross=(s0,e0,y)=>{for(let k=s0+1;k<=e0;k++){const a1=hy[k-1],b1=hy[k];if((a1-y)*(b1-y)<=0&&a1!==b1){const t=(y-a1)/(b1-a1);return[hx[k-1]+(hx[k]-hx[k-1])*t,k]}}return null};
+  const offs=[];let pathK=I;
+  for(const fr0 of [0.3,0.4,0.5,0.6,0.7]){const y=hy[A]-fr0*L,xb=cross(A,T0,y),xd=cross(T,I,y);if(xb&&xd){offs.push(dir*(xd[0]-xb[0])/L*100);if(fr0===0.5)pathK=xd[1]}}
+  const hpath=offs.length>=2?offs.reduce((x,y)=>x+y)/offs.length:null;
+  return{fps,W,H,n,sm,K,ph,dir,side,L,S,hpath,pathK,ok:raw.map(Boolean)};
+}
+const PHN=[['A','アドレス','Ad'],['T','トップ','Top'],['I','インパクト','Imp'],['F','フィニッシュ','Fin']];
+const MET=[['spine','前傾角','°',0],['headX','頭の前後','%',0],['headY','頭の上下','%',0],['hipX','腰の前後','%',0],['knee','膝の角度','°',0]];
+const CH=[['spine','前傾角（°）'],['headY','頭の上下（%・上がプラス）'],['hipX','腰の前後（%・ボール側がプラス）']];
+function fmt(v,u){const s=(Math.round(v*10)/10).toFixed(1);return(u==='%'&&v>0?'+':'')+s+u}
+function renderRes(p){
+  const o=p.pose,i=p.i;$('#res'+i).classList.remove('hide');
+  $('#pz'+i).innerHTML=PHN.map(([k,n])=>`<button type="button" data-k="${o.ph[k]}">${n}<span>${(o.ph[k]/o.fps).toFixed(2)}s</span></button>`).join('');
+  $('#mt'+i).innerHTML=`<thead><tr><th></th>${PHN.map(x=>`<th>${x[1]}</th>`).join('')}</tr></thead><tbody>`+
+    MET.map(([k,n,u])=>`<tr><td>${n}</td>${PHN.map(x=>`<td>${fmt(o.S[k][o.ph[x[0]]],u)}</td>`).join('')}</tr>`).join('')+'</tbody>';
+  $('#cs'+i).innerHTML=CH.map(([k,n])=>`<div class="ch"><h3>${n}<output id="o${i}${k}"></output></h3><svg id="g${i}${k}" data-k="${k}" role="img" aria-label="${n}のグラフ"></svg></div>`).join('');
+  CH.forEach(([k])=>{const g=$('#g'+i+k);
+    const at=e=>{const r=g.getBoundingClientRect();return Math.max(0,Math.min(o.n-1,Math.round((e.clientX-r.left)/r.width*(o.n-1))))};
+    g.onpointermove=e=>{$('#o'+i+k).textContent=`${(at(e)/o.fps).toFixed(2)}s  ${fmt(o.S[k][at(e)],k==='spine'?'°':'%')}`};
+    g.onpointerleave=()=>cursor(p);
+    g.onclick=e=>goFrame(p,at(e));
+  });
+  if(!p.cro){p.cro=new ResizeObserver(()=>charts(p));p.cro.observe($('#cs'+i))}
+  charts(p);
+}
+function charts(p){
+  const o=p.pose;if(!o)return;const ink=getComputedStyle(document.body).color;
+  CH.forEach(([k])=>{
+    const g=$('#g'+p.i+k);if(!g)return;const W=g.clientWidth,H=96,pad=4,a=o.S[k];
+    let lo=Math.min(...a),hi=Math.max(...a);if(hi-lo<4){const m=(hi+lo)/2;lo=m-2;hi=m+2}
+    const X=j=>pad+j/(o.n-1)*(W-2*pad),Y=v=>H-14-(v-lo)/(hi-lo)*(H-28);
+    const d=a.map((v,j)=>(j?'L':'M')+X(j).toFixed(1)+' '+Y(v).toFixed(1)).join('');
+    const z=lo<0&&hi>0?`<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="#24402f" stroke-width="1"/>`:'';
+    const ph=PHN.map(([q,,s])=>`<line x1="${X(o.ph[q])}" x2="${X(o.ph[q])}" y1="10" y2="${H}" stroke="#9fb4a6" stroke-width="1" stroke-dasharray="3 3"/><text x="${X(o.ph[q])+3}" y="10" font-size="11" fill="#9fb4a6">${s}</text>`).join('');
+    g.setAttribute('viewBox',`0 0 ${W} ${H}`);
+    g.innerHTML=`<rect width="${W}" height="${H}" fill="#0c1712" rx="6"/>${z}${ph}<path d="${d}" fill="none" stroke="#ffd84a" stroke-width="2" stroke-linejoin="round"/><line class="cur" y1="0" y2="${H}" stroke="${ink}" stroke-width="1.5"/>`;
+  });
+  cursor(p);
+}
+function curFrame(p){const o=p.pose;return Math.max(0,Math.min(o.n-1,Math.round(p.v.currentTime*o.fps-0.3)))}
+function cursor(p){
+  const o=p.pose;if(!o)return;const k=curFrame(p);
+  CH.forEach(([m])=>{const g=$('#g'+p.i+m);if(!g)return;const c=g.querySelector('.cur');if(c){const x=4+k/(o.n-1)*(g.clientWidth-8);c.setAttribute('x1',x);c.setAttribute('x2',x)}
+    const out=$('#o'+p.i+m);if(out)out.textContent=`${(k/o.fps).toFixed(2)}s  ${fmt(o.S[m][k],m==='spine'?'°':'%')}`});
+  document.querySelectorAll('#pz'+p.i+' button').forEach(b=>b.classList.toggle('on',+b.dataset.k===k));
+}
+function goFrame(p,k){p.v.pause();p.v.currentTime=Math.min((k+0.3)/p.pose.fps,p.v.duration-0.001);if(linked)follow(p)}
+// ---- diagnosis ----
+const ST={good:['◎','良い'],warn:['△','注意'],bad:['✕','改善'],info:['i','参考']};
+function rate(v,goodLo,goodHi,warnLo,warnHi){return v>=goodLo&&v<=goodHi?'good':(v>=warnLo&&v<=warnHi?'warn':'bad')}
+function diag(o){
+  const S=o.S,{A,T,I,T0}=o.ph,f=v=>(Math.round(v*10)/10).toFixed(1),sg=v=>(v>0?'+':'')+f(v);
+  const out=[];
+  const add=(st,t,val,ref,msg,k)=>out.push({st,t,val,ref,msg,k});
+  // address
+  const sa=S.spine[A];
+  add(sa>=25&&sa<=45?'good':'warn','アドレスの前傾',f(sa)+'°','25〜45°',
+    sa<25?'上体が起き気味です。股関節から前に倒し、腕が肩から真下に垂れる構えを目指しましょう。':sa>45?'前傾が深めです。背中が丸まっていないか、ボールに近すぎないか確認しましょう。':'股関節から適度に前傾できています。',A);
+  const ka=S.knee[A];
+  add(ka>=145&&ka<=170?'good':'warn','アドレスの膝',f(ka)+'°','145〜170°',
+    ka>170?'膝が伸び気味です。軽く曲げて、足の付け根あたりに体重が乗る構えにしましょう。':ka<145?'膝を曲げすぎています。しゃがみ込みすぎると回転しにくくなります。':'膝の曲げ具合は適度です。',A);
+  // top
+  const dT=S.spine[T]-sa;
+  add(rate(dT,-8,99,-15,99),'トップまでの前傾キープ',sg(dT)+'°','−8°以内',
+    dT<-15?'バックスイングで上体が大きく起き上がっています。前傾を保ったまま胸を回すイメージで。':dT<-8?'バックスイングで少し上体が起きています。プロも多少は起きますが、もう少し保てると安定します。':'バックスイングで前傾をよく保てています。',T);
+  const hT=S.headY[T];
+  add(hT>6?'warn':hT<-8?'warn':'good','トップでの頭の高さ',sg(hT)+'%','±6%前後',
+    hT>6?'バックスイングで伸び上がっています。頭の高さを変えずに回りましょう。':hT<-8?'バックスイングで沈み込んでいます。':'バックスイングで頭の高さが安定しています。',T);
+  const pT=S.hipX[T];
+  add(rate(pT,-99,6,-99,12),'トップでの腰の位置',sg(pT)+'%','ボール側へ6%以内',
+    pT>12?'バックスイング中に腰がボール側へ出ています（起き上がりの始まり）。お尻を後ろに残したまま回しましょう。':pT>6?'バックスイングで腰が少しボール側へ出ています。':'バックスイングでお尻の位置を保てています。',T);
+  // impact
+  const dI=S.spine[I]-sa;
+  add(rate(dI,-5,99,-10,99),'インパクトでの前傾キープ',sg(dI)+'°','−5°以内',
+    dI<-10?'インパクトで上体が起き上がっています。プロはアドレスに近い前傾角でボールをとらえます。':dI<-5?'インパクトで前傾が少し浅くなっています。':'インパクトまで前傾をよく保てています。',I);
+  const pI=S.hipX[I];
+  add(rate(pI,-99,6,-99,12),'インパクトでの腰の前出し',sg(pI)+'%','ボール側へ6%以内',
+    pI>12?'腰がボールに近づく「アーリーエクステンション」の傾向です。TPIの調査ではツアープロの99%に見られない動きで、プッシュ、引っかけ、シャンクの原因になります。':pI>6?'インパクトで腰が少しボール側へ出ています。':'インパクトでお尻の位置を保てています。',I);
+  const hI=S.headY[I];
+  add(hI>5?'bad':hI<-12?'warn':'good','インパクトでの頭の高さ',sg(hI)+'%','−12〜+5%',
+    hI>5?'インパクトで頭が上がっています。上体の起き上がりとセットで出やすい動きです。':hI<-12?'ダウンスイングで頭が大きく沈んでいます。':'インパクトで頭の高さが安定しています（プロもダウンスイングで少し沈みます）。',I);
+  const xI=S.headX[I];
+  add(xI>6?'warn':xI<-12?'warn':'good','インパクトでの頭の前後',sg(xI)+'%','−12〜+6%',
+    xI>6?'頭がボール側へ突っ込んでいます。':xI<-12?'頭がボールから大きく離れています。':'頭の前後の位置が安定しています。',I);
+  if(o.hpath!=null){const h=o.hpath;
+    add(h>10?'bad':h>3?'warn':h<-15?'warn':'good','切り返しの手元の通り道',sg(h)+'%','−15〜+3%',
+      h>10?'ダウンスイングで手元がバックスイングより大きくボール側（外側）を通っています。アウトサイドイン（カット軌道）の傾向で、引っかけやスライスが出やすくなります。':
+      h>3?'ダウンスイングで手元がやや外側から下りています（アウトサイドイン気味）。':
+      h<-15?'ダウンスイングで手元がかなり内側から下りています（インサイドアウトが強め）。プッシュやフックが出やすい傾向です。':
+      'ダウンスイングで手元がバックスイングと同じか少し内側を通っています（プロに多い形）。',o.pathK);}
+  // summary theme
+  let theme='';
+  if(pI>6&&dI<-5) theme='一番のテーマは「インパクトでの起き上がり（アーリーエクステンション）」です。腰がボール側へ出ると、腕の通り道がなくなり上体も起きてしまいます。お尻を壁につけたまま素振りする、深いスクワットで股関節の柔軟性を高める、といった練習が定番です。';
+  else if(dI<-10) theme='一番のテーマは「インパクトまでの前傾キープ」です。';
+  else if(!out.some(x=>x.st==='bad')) theme='大きな崩れは見当たりません。△の項目を少しずつ整えていきましょう。';
+  return{items:out,theme};
+}
+function renderDiag(p){
+  const o=p.pose,i=p.i,d=diag(o),c={good:0,warn:0,bad:0};d.items.forEach(x=>{if(c[x.st]!=null)c[x.st]++});
+  const order={bad:0,warn:1,good:2,info:3};const items=[...d.items].sort((a,b)=>order[a.st]-order[b.st]);
+  $('#dg'+i).innerHTML=`<div class="dsum"><span class="bd good">◎ 良い ${c.good}</span><span class="bd warn">△ 注意 ${c.warn}</span><span class="bd bad">✕ 改善 ${c.bad}</span></div>`+
+   (d.theme?`<p class="theme">${d.theme}</p>`:'')+
+   `<div class="dl">${items.map(x=>`<button type="button" class="di ${x.st}" data-k="${x.k}"><span class="bd ${x.st}">${ST[x.st][0]} ${ST[x.st][1]}</span><b>${x.t}</b><em>${x.val}<small>目安 ${x.ref}</small></em><span class="dm">${x.msg}</span></button>`).join('')}</div>`;
+  $('#dg'+i).onclick=e=>{const b=e.target.closest('.di');if(!b)return;p.showRef=true;$('#rf'+i).classList.add('on');goFrame(p,+b.dataset.k);p.st.scrollIntoView({behavior:'smooth',block:'nearest'})};
+}
+const FN={'-1,-1':'プルフック','-1,0':'プル（引っかけ）','-1,1':'プルスライス','0,-1':'フック／ドロー','0,0':'ストレート','0,1':'スライス／フェード','1,-1':'プッシュフック／プッシュドロー','1,0':'プッシュ','1,1':'プッシュスライス'};
+function renderBall(p){
+  const i=p.i,f=p.flight||{},o=p.pose;
+  [['bs',f.bs],['bc',f.bc]].forEach(([g,v])=>document.querySelectorAll('#'+g+i+' button').forEach(b=>b.classList.toggle('on',v!=null&&+b.dataset.v===v)));
+  const out=$('#bo'+i);if(f.bs==null||f.bc==null||!o){out.innerHTML='';return}
+  const rh=o.dir>0,s=rh?f.bs:-f.bs,c=rh?f.bc:-f.bc; // normalize to right-handed
+  const face=s<0?'目標より左（閉じ気味）':s>0?'目標より右（開き気味）':'ほぼ目標方向';
+  const rel=c>0?'フェースが軌道に対して開いている（軌道がフェースより左）':c<0?'フェースが軌道に対して閉じている（軌道がフェースより右）':'フェースと軌道の向きがほぼそろっている';
+  const pe=s-c,pathT=pe<0?'アウトサイドイン':pe>0?'インサイドアウト':'ほぼストレート';
+  const h=o.hpath,ht=h==null?null:h>3?-1:h<-15?1:0,htT=ht==null?'':ht<0?'外側から（アウトサイドイン傾向）':ht>0?'かなり内側から（インサイドアウト傾向）':'ほぼ同じか少し内側（ニュートラル）';
+  let cmp='';
+  if(ht!=null){const pt0=Math.sign(pe);cmp=pt0===ht||(pt0>0&&ht===0&&h<-5)?`手元の通り道も${htT}で、球筋から推定した軌道と一致しています。`:`ただし手元の通り道は${htT}なので、軌道よりもフェースの向き（グリップや手首の使い方）の影響が大きい可能性があります。`}
+  const ee=o.S.hipX[o.ph.I]>6&&(s>0||c<0)?'<li>今回はインパクトで腰が前に出ています。腰が前に出ると腕の通り道が詰まり、振り遅れのプッシュや、手を返しすぎたフックが出やすくなります。この球筋と関係している可能性があります。</li>':'';
+  out.innerHTML=`<p class="theme"><b>${FN[s+','+c]}</b>${rh?'':'（左打ちとして読み替え）'}<br>出玉の方向はおもにフェースの向きで決まり、曲がりはフェースと軌道の向きの差で決まります。</p><ul class="note">
+<li>インパクトのフェース：${face}</li><li>フェースと軌道の関係：${rel}</li><li>球筋から推定される軌道：${pathT}</li>${cmp?`<li>${cmp}</li>`:''}${ee}</ul>`;
+}
+const BONES=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,31],[28,32]];
+function drawPose(p,x,W,H){
+  const o=p.pose,k=curFrame(p),f=o.sm[k],sx=W/o.W,sy=H/o.H,P2=q=>[q[0]*sx,q[1]*sy],lw=Math.max(2,W/260);
+  x.save();x.setLineDash([]);
+  if(p.showPose||p.showRef){
+    const seg=(s0,e0,c)=>{x.strokeStyle=c;x.lineWidth=lw;x.beginPath();for(let k=s0;k<=e0;k++){const u=P2(o.K[k].hd);k===s0?x.moveTo(u[0],u[1]):x.lineTo(u[0],u[1])}x.stroke()};
+    seg(o.ph.A,o.ph.T0,'rgba(79,209,255,.95)');seg(o.ph.T,o.ph.F,'rgba(255,140,60,.95)');
+  }
+  if(p.ball&&(p.showPose||p.showRef)){
+    const b=[p.ball.x*W,p.ball.y*H],a=o.K[o.ph.A],ext=(q,col,t,at)=>{const dx=q[0]-b[0],dy=q[1]-b[1],s1=-b[1]/dy;const e=[b[0]+dx*s1,0];
+      x.strokeStyle=col;x.lineWidth=lw;x.setLineDash([10,6]);x.beginPath();x.moveTo(b[0],b[1]);x.lineTo(e[0],e[1]);x.stroke();x.setLineDash([]);
+      const m=[b[0]+dx*s1*at,b[1]+dy*s1*at];label(x,t,m[0],m[1])};
+    x.font=`700 ${Math.max(12,W/34)}px Manrope,"Noto Sans JP",sans-serif`;
+    x.fillStyle='#ffd84a';ext(P2(a.hd),'#ffd84a','シャフトプレーン',0.62);
+    x.fillStyle='#ff9ad5';ext(P2(a.sh),'#ff9ad5','肩のライン',0.88);
+    x.fillStyle='#fff';x.beginPath();x.arc(b[0],b[1],lw*2,0,Math.PI*2);x.fill();
+  }
+  if(p.showRef){
+    const a=o.K[o.ph.A],h=P2(a.head),hp=P2(a.hp),sh=P2(a.sh),L=o.L*sx;
+    x.strokeStyle='rgba(79,209,255,.9)';x.lineWidth=lw;x.setLineDash([6,5]);
+    x.beginPath();x.arc(h[0],h[1],L*0.22,0,Math.PI*2);x.stroke();
+    x.beginPath();x.moveTo(hp[0],hp[1]);x.lineTo(sh[0]+(sh[0]-hp[0])*0.3,sh[1]+(sh[1]-hp[1])*0.3);x.stroke();
+    const bx=hp[0]-o.dir*L*0.25;x.beginPath();x.moveTo(bx,hp[1]-L*0.6);x.lineTo(bx,hp[1]+L*0.9);x.stroke();
+    x.setLineDash([]);
+  }
+  if(p.showPose){
+    x.lineWidth=lw;x.strokeStyle='rgba(255,255,255,.85)';x.beginPath();
+    BONES.forEach(([a,b])=>{const u=P2(f[a]),w=P2(f[b]);x.moveTo(u[0],u[1]);x.lineTo(w[0],w[1])});x.stroke();
+    const sh=P2(MIDS(f[11],f[12])),hp=P2(MIDS(f[23],f[24]));
+    x.strokeStyle='#7dff8a';x.lineWidth=lw*1.5;x.beginPath();x.moveTo(hp[0],hp[1]);x.lineTo(sh[0],sh[1]);x.stroke();
+    x.fillStyle=o.ok[k]?'#ffffff':'#ff6b5a';[0,11,12,13,14,15,16,23,24,25,26,27,28].forEach(j=>{const u=P2(f[j]);x.beginPath();x.arc(u[0],u[1],lw*1.3,0,Math.PI*2);x.fill()});
+  }
+  x.restore();
+}
+
+// keyboard
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('input,select,textarea'))return;
+  const p=P[mode===1?0:active];
+  if(e.key===' '){e.preventDefault();toggle(p)}
+  else if(e.key==='ArrowLeft'){e.preventDefault();step(p,e.shiftKey?-10:-1)}
+  else if(e.key==='ArrowRight'){e.preventDefault();step(p,e.shiftKey?10:1)}
+  else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();p.draft=null;p.shapes.pop();draw(p)}
+  else if(e.key==='Escape'){P.forEach(q=>{q.draft=null;draw(q)})}
+});
+}
+</script>
+<script>
+if('serviceWorker' in navigator){addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{})})}
+</script>
+</body>
+</html>
